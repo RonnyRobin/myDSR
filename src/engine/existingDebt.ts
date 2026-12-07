@@ -161,18 +161,26 @@ export function evaluateExistingLoan(
 
   const isManualOverride =
     loan.manualAnnualDsrOverride !== null && loan.manualAnnualDsrOverride >= 0;
+  // 수동 입력값은 상환 전 원금 기준이므로, 인정된 상환이 있으면 남은 원금 비율만큼 줄인다
+  const originalPrincipalBase = loan.type === 'overdraft' ? rawLimit : rawBalance;
+  const manualFactorPerWon =
+    isManualOverride && originalPrincipalBase > 0
+      ? (loan.manualAnnualDsrOverride as number) / originalPrincipalBase
+      : null;
+  const manualScaledByRepayment =
+    manualFactorPerWon !== null && dsrPrincipalBase < originalPrincipalBase;
   const computedAnnualDsr = dsrPrincipalBase * annualFactorForDsr;
-  const annualDsrObligation = isManualOverride
-    ? (loan.manualAnnualDsrOverride as number)
-    : computedAnnualDsr;
+  const annualDsrObligation = !isManualOverride
+    ? computedAnnualDsr
+    : manualScaledByRepayment
+      ? ((loan.manualAnnualDsrOverride as number) * dsrPrincipalBase) /
+        originalPrincipalBase
+      : (loan.manualAnnualDsrOverride as number);
 
   const maxReducibleAmount =
     loan.type === 'overdraft' ? effectiveApprovedLimit : effectiveBalance;
 
-  const dsrReliefPerWon =
-    isManualOverride && dsrPrincipalBase > 0
-      ? annualDsrObligation / dsrPrincipalBase
-      : annualFactorForDsr;
+  const dsrReliefPerWon = manualFactorPerWon ?? annualFactorForDsr;
 
   const overdraftCashWithoutLimitReduction =
     loan.type === 'overdraft' &&
@@ -194,7 +202,11 @@ export function evaluateExistingLoan(
     appliedPlannedRepayment:
       recognized && (cashRepay > 0 || limitReduce > 0),
     overdraftCashWithoutLimitReduction,
-    note: isManualOverride ? '수동 확인 연간 원리금 직접 입력값 적용' : note,
+    note: manualScaledByRepayment
+      ? '수동 입력 연간 원리금을 상환 후 남은 원금 비율로 환산'
+      : isManualOverride
+        ? '수동 확인 연간 원리금 직접 입력값 적용'
+        : note,
   };
 }
 

@@ -150,4 +150,54 @@ describe('existing debt DSR engine', () => {
     expect(byId.manual.annualDsrObligation).toBe(7_777_000);
     expect(byId.manual.isManualOverride).toBe(true);
   });
+
+  it('scales a manual annual DSR override by the recognized repayment', () => {
+    const manualLoan = (overrides: Partial<ExistingLoan>) =>
+      baseLoan({
+        type: 'mortgage',
+        balance: 100_000_000,
+        repaymentMethod: 'equal_principal_interest',
+        manualAnnualDsrOverride: 8_000_000,
+        ...overrides,
+      });
+
+    const fullyRepaid = evaluateExistingLoan(
+      manualLoan({ plannedCashRepayment: 100_000_000, lenderRecognizesRepayment: true }),
+      true,
+    );
+    expect(fullyRepaid.annualDsrObligation).toBe(0);
+
+    const halfRepaid = evaluateExistingLoan(
+      manualLoan({ plannedCashRepayment: 50_000_000, lenderRecognizesRepayment: true }),
+      true,
+    );
+    expect(halfRepaid.annualDsrObligation).toBeCloseTo(4_000_000, 2);
+
+    const unrecognized = evaluateExistingLoan(
+      manualLoan({ plannedCashRepayment: 100_000_000, lenderRecognizesRepayment: false }),
+      true,
+    );
+    expect(unrecognized.annualDsrObligation).toBe(8_000_000);
+
+    const beforeRepayment = evaluateExistingLoan(
+      manualLoan({ plannedCashRepayment: 100_000_000, lenderRecognizesRepayment: true }),
+      false,
+    );
+    expect(beforeRepayment.annualDsrObligation).toBe(8_000_000);
+  });
+
+  it('scales an overdraft manual override by the remaining approved limit', () => {
+    const result = evaluateExistingLoan(
+      baseLoan({
+        type: 'overdraft',
+        balance: 10_000_000,
+        approvedLimit: 40_000_000,
+        plannedLimitReduction: 30_000_000,
+        lenderRecognizesRepayment: true,
+        manualAnnualDsrOverride: 10_000_000,
+      }),
+      true,
+    );
+    expect(result.annualDsrObligation).toBeCloseTo(2_500_000, 2);
+  });
 });
